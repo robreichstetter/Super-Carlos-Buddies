@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.supercarlos.buddies'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.supercarlos.buddies"
+        minSdk 24
+        targetSdk 34
+        // the GitHub build passes -Pvc=<run number> so every build is a newer version
+        versionCode((project.findProperty('vc') ?: '2') as Integer)
+        // the version people see comes from version-name.txt (top folder of the repo)
+        versionName(rootProject.file('version-name.txt').exists() ? rootProject.file('version-name.txt').text.trim() : '1.1')
+    }
+    // one permanent key so every new build can install over the old one (in-game updates)
+    signingConfigs {
+        scb {
+            storeFile file('scb-release.keystore')
+            storePassword 'superCarlos2026'
+            keyAlias 'scb'
+            keyPassword 'superCarlos2026'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.scb }
+        debug { signingConfig signingConfigs.scb }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'androidx.core:core:1.12.0'
+}
