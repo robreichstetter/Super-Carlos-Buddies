@@ -161,7 +161,23 @@ public class MainActivity extends Activity {
 
     /** Any remote / gamepad press also wakes up the sound (Fire TV). */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getAction() == KeyEvent.ACTION_UP && web != null) web.evaluateJavascript("window.audioUnlock && audioUnlock()", null);
+        if (web == null) return super.dispatchKeyEvent(e);
+        // Fire TV remote: Fast Forward = jump (A), Play/Pause = run / throw (B), Rewind = run too
+        String btn = null;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: btn = "a"; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_REWIND: btn = "b"; break;
+        }
+        if (btn != null) {
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() > 0) return true;
+            web.evaluateJavascript("window.remoteKey && remoteKey('" + btn + "'," + down + ")", null);
+            return true; // don't let the media buttons do anything else
+        }
+        if (e.getAction() == KeyEvent.ACTION_UP) web.evaluateJavascript("window.audioUnlock && audioUnlock()", null);
         return super.dispatchKeyEvent(e);
     }
 

@@ -11,6 +11,11 @@ class Play {
     this.player.x = this.lv.deco.some(d => d.type === 'pound') ? 52 : 40; this.player.y = row * T - this.player.h;
     Music.play(this.lv.music, true);
     if (pd.world === 1 && pd.level === 1) this.toast('GET HOME TO MAMA!');
+    const rs = pd.respawn;
+    if (settings.testMode && rs && rs.w === pd.world && rs.l === pd.level && rs.x > 0) { // test mode: back where you died
+      let tx = Math.floor(rs.x / T); while (tx > 2 && (surfaceRow(this.lv, tx) < 0 || (this.lv.isWater && this.lv.water[tx] >= 0))) tx--;
+      const row = surfaceRow(this.lv, tx); if (row > 0) { this.player.x = tx * T + 2; this.player.y = row * T - this.player.h; this.camX = clamp(this.player.x - 100, 0, this.lv.w * T - W); }
+    }
     if (Game.jumpBoss) { // level select: start right at the boss
       Game.jumpBoss = false;
       if (this.lv.boss) { this.player.x = (this.lv.boss.arenaX - 3) * T; this.camX = clamp(this.player.x - 100, 0, this.lv.w * T - W); this.player.y = 13 * T - this.player.h; }
@@ -39,6 +44,9 @@ class Play {
     const spawns = lv.spawns;
     while (this.spawnI < spawns.length && spawns[this.spawnI].x < this.camX + W + 24) { this.ents.push(this.spawn(spawns[this.spawnI])); this.spawnI++; }
     pl.update(inp);
+    // note blocks: land on one and boing!
+    if (pl.state === 'normal' && pl.onGround) { const nx = Math.floor((pl.x + pl.w / 2) / T), ny = Math.floor((pl.y + pl.h + 1) / T); if (tget(lv, nx, ny) === TL.NOTE) { pl.vy = inp.held.a ? -8.6 : -6.4; pl.onGround = false; pl.jumping = true; this.bounces[ny * lv.w + nx] = 10; SFX.boing(); } }
+    if (lv === this.main && pl.state === 'normal' && pl.onGround && !inWaterAt(pl.x + pl.w / 2, pl.y + pl.h)) this.safeX = pl.x;
     this.parts.forEach(p => p.update()); this.parts = this.parts.filter(p => !p.dead);
     this.pops.forEach(p => p.update()); this.pops = this.pops.filter(p => !p.dead);
     if (pl.state === 'dead' || pl.state === 'eat') return;
@@ -81,9 +89,11 @@ class Play {
         if (!overlap(pl, e)) continue;
         if (e.d.beh === 'popup' && e.pstate === 'hidden') continue;
         if (pl.star > 0) { if (e.vulnerable()) { e.hit('star'); SFX.kick(); } continue; }
-        if (e.stompable && e.vulnerable() && pl.vy > 0 && !wet && (pl.y + pl.h - e.y) < Math.max(9, pl.vy + 5)) {
-          e.hit('stomp'); pl.vy = inp.held.a ? -6.2 : -4; pl.jumping = inp.held.a; SFX.stomp(); continue;
+        const fromAbove = pl.vy >= 0 && (pl.prevBottom <= e.y + Math.max(8, e.h * 0.6) || (pl.y + pl.h - e.y) < Math.max(12, pl.vy + 8));
+        if (e.stompable && e.vulnerable() && !wet && fromAbove) {
+          e.hit('stomp'); pl.vy = inp.held.a ? -6.2 : -4; pl.jumping = inp.held.a; pl.stompT = 10; SFX.stomp(); continue;
         }
+        if (pl.stompT > 0) continue;
         pl.hurt();
       } else if (e.isProj) {
         if (overlap(pl, e)) { if (pl.star > 0) { e.dead = true; continue; } pl.hurt(); if (e.kind !== 'spray' && e.kind !== 'wave') e.dead = true; }
@@ -97,7 +107,8 @@ class Play {
         for (const b of balls) if (!b.dead && overlap(b, e)) { e.hit(0.34); b.pop(); }
         if (!overlap(pl, e) || e.state === 'defeated') continue;
         if (e.state === 'intro') { if (!e.waking) e.waking = true; if (pl.vy > 0) pl.vy = -4; else { pl.x += pl.x < e.x ? -2 : 2; } continue; }
-        if (pl.vy > 0 && (pl.y + pl.h - e.y) < 12) { e.hit(1); pl.vy = -6.5; pl.jumping = true; SFX.stomp(); continue; }
+        if (pl.vy >= 0 && (pl.prevBottom <= e.y + 12 || (pl.y + pl.h - e.y) < 16)) { e.hit(1); pl.vy = -6.5; pl.jumping = true; pl.stompT = 16; SFX.stomp(); continue; }
+        if (pl.stompT > 0) continue;
         if (pl.star > 0) { e.hit(0.5); pl.vx = -pl.vx; continue; }
         if (e.state === 'fight' || e.state === 'hurt') pl.hurt();
       }
@@ -108,7 +119,7 @@ class Play {
     if (id === TL.PAW) {
       const c = lv.content[key] || 'bone'; tset(lv, tx, ty, TL.USED); this.bounces[key] = 10;
       if (c === 'bone') { this.ents.push(new Item('bonepop', tx * T + 4, ty * T - 8)); this.addBone(tx * T, ty * T); }
-      else { const it = new Item(c, tx * T + 1, ty * T, true); this.ents.unshift(it); SFX.appear(); }
+      else { const side = (pl.x + pl.w / 2) < tx * T + 8 ? 1 : -1; const it = new Item(c, tx * T + 1, ty * T, true, side); this.ents.unshift(it); SFX.appear(); }
     } else if (id === TL.BRICK) {
       const c = lv.content[key];
       if (c && c.startsWith('bones')) {
@@ -118,7 +129,8 @@ class Play {
         tset(lv, tx, ty, 0); SFX.brk(); this.addScore(50);
         for (let i = 0; i < 4; i++) this.parts.push(new Particle(tx * T + 4 + (i % 2) * 8, ty * T + 4 + (i >> 1) * 8, (i % 2 ? 1.5 : -1.5), -4 - (i >> 1) * 2, THEMES[lv.theme].brick, 60, 4, 0.3));
       } else { this.bounces[key] = 10; SFX.bump(); }
-    } else SFX.bump();
+    } else if (id === TL.NOTE) { this.bounces[key] = 10; SFX.boing(); }
+    else SFX.bump();
     for (const e of this.ents) {
       if (e.isEnemy && e.state === 'live' && e.x + e.w > tx * T && e.x < tx * T + T && Math.abs(e.y + e.h - ty * T) < 5) { e.hit('bump'); SFX.kick(); }
       if (e.isItem && !e.static && e.x + e.w > tx * T && e.x < tx * T + T && Math.abs(e.y + e.h - ty * T) < 5) { e.vy = -4; e.vx = -e.vx || 1; }
@@ -228,7 +240,7 @@ class Play {
     let cx = Math.round(this.camX + (this.shake > 0 ? (Math.random() * 4 - 2) : 0));
     drawBG(lv.theme, cx, t);
     const gy = (lv.isWater ? 5 : 13) * T;
-    for (const d of lv.deco) if (d.type === 'pound') drawPound(d.x * T - cx, 13 * T);
+    for (const d of lv.deco) if (d.type === 'pound') drawPound(d.x * T - cx, 13 * T); else if (d.type === 'bigblock' || d.type === 'cloudplat') drawBigBlock(d, cx);
     if (lv.houseX) drawHouseFacade(lv.houseX * T - cx, gy, lv.house);
     if (lv.tavernX && !lv.sub) drawTavernFacade(lv.tavernX * T - cx, 13 * T, t);
     if (lv.tavern) this.drawTavernInside(cx, t);
@@ -239,7 +251,7 @@ class Play {
     const th = lv.theme, x0 = Math.max(0, Math.floor(cx / T)), x1 = Math.min(lv.w - 1, x0 + 17);
     const pawFr = [0, 0, 0, 1, 2, 1][(t >> 3) % 6];
     for (let ty = 0; ty < 15; ty++) for (let tx = x0; tx <= x1; tx++) {
-      const id = lv.t[ty * lv.w + tx]; if (!id || id === TL.MOUND || id === TL.PROP) continue;
+      const id = lv.t[ty * lv.w + tx]; if (!id || id === TL.MOUND || id === TL.PROP || id === TL.SEMI) continue;
       let img, key = ty * lv.w + tx, off = 0;
       if (this.bounces[key]) { off = -Math.round(Math.sin((10 - this.bounces[key]) / 10 * Math.PI) * 5); if (--this.bounces[key] <= 0) delete this.bounces[key]; }
       if (id === TL.GROUND) img = tget(lv, tx, ty - 1) === TL.GROUND ? tileImg(th, TL.GROUND, (tx * 7 + ty) % 3) : tileImg(th, 100, 0);
@@ -311,5 +323,5 @@ function drawHUD(pd, time, label) {
   text(pd.name, 16, 8, '#fff', 1, '#000'); text(pad(pd.score, 6), 16, 16, '#fff', 1, '#000');
   drawBone(84, 16); text('×' + pad(pd.bones, 2), 94, 16, '#fff', 1, '#000');
   text('WORLD', 140, 8, '#fff', 1, '#000'); text(label, 146, 16, '#fff', 1, '#000');
-  text('TIME', 204, 8, '#fff', 1, '#000'); if (time != null) text(pad(time, 3), 208, 16, '#fff', 1, '#000');
+  text('TIME', 204, 8, '#fff', 1, '#000'); if (settings.testMode) text('TEST', 104, 8, '#80ff80', 1, '#000'); if (time != null) text(pad(time, 3), 208, 16, '#fff', 1, '#000');
 }

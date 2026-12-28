@@ -9,7 +9,7 @@ android {
         // the GitHub build passes -Pvc=<run number> so every build is a newer version
         versionCode((project.findProperty('vc') ?: '2') as Integer)
         // the version people see comes from version-name.txt (top folder of the repo)
-        versionName(rootProject.file('version-name.txt').exists() ? rootProject.file('version-name.txt').text.trim() : '1.1')
+        versionName(rootProject.file('version-name.txt').exists() ? rootProject.file('version-name.txt').text.trim() : '3.0')
     }
     // one permanent key so every new build can install over the old one (in-game updates)
     signingConfigs {

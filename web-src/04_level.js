@@ -30,7 +30,7 @@ const tset = (lv, x, y, v) => { if (x >= 0 && x < lv.w && y >= 0 && y < 15) lv.t
 function groundCol(lv, x, top) { for (let y = 0; y < 15; y++) tset(lv, x, y, y >= top ? TL.GROUND : (tget(lv, x, y) === TL.GROUND ? 0 : tget(lv, x, y))); }
 
 function pickEnemy(rng, w, l, idx, water) {
-  if (water) { const n = WATER_POOL.length; const cnt = Math.min(n, 2 + Math.floor(idx / 7)); return WATER_POOL[rng.int(cnt)]; }
+  if (water) { const n = WATER_POOL.length; const cnt = Math.min(n, 2 + Math.floor(idx / 10)); const k = WATER_POOL[rng.int(cnt)]; return (k === 'line' || k === 'jumpfish') && rng.chance(0.5) ? 'fish' : k; }
   const catTier = Math.min(8, 2 + Math.floor(idx / 5));
   const pool = WORLD_POOLS[w]; const n = pool.length;
   const cnt = w >= 7 ? n : Math.min(n, 2 + Math.floor((l - 1) * (n - 1) / 5));
@@ -103,7 +103,15 @@ function genLandBody(lv, rng, len, pound) {
   // each level gets its own personality so no two play alike
   const base = { flat: 2.4, blocks: 2.6, gap: idx < 1 ? 0.8 : 1.3 + diff, stairs: 0.8, mound: 1.4, platforms: 0.5 + diff, bricks: 0.9, bones: 0.6,
     hillUp: 1.2, hillDown: 1.2, plateau: 1.0, pillars: 0.9, steps: 0.3 + diff, canopy: 0.7, blockstair: 0.6, prop: 1.1, valley: 0.7, zigzag: 0.4 + diff * 0.6 };
-  const W8 = {}; for (const k in base) W8[k] = base[k] * (0.25 + rng() * 1.75);
+  Object.assign(base, { bigblocks: 0.9, notes: 0.5, clouds: 0.4 + diff * 0.5, wood: 0.6 });
+  // SMB3-style: every level has a "theme" that shapes its whole layout
+  const ARCH = {
+    plains: { flat: 1.6, blocks: 1.6, bones: 1.5 }, bigblocks: { bigblocks: 6, blocks: 1.2 }, sky: { clouds: 5, platforms: 2.5, zigzag: 2, gap: 1.4 },
+    hills: { hillUp: 3, hillDown: 3, plateau: 2.5, valley: 2 }, burrows: { mound: 4, pillars: 2.5 }, bricks: { bricks: 3, blocks: 2.2, blockstair: 2.5 },
+    notes: { notes: 5, wood: 2.5 }, woodland: { wood: 5, stairs: 2, prop: 2 }, mixed: {}
+  };
+  const arch = idx === 0 ? 'plains' : rng.pick(Object.keys(ARCH)); lv.arch = arch;
+  const W8 = {}; for (const k in base) W8[k] = base[k] * (0.25 + rng() * 1.75) * (ARCH[arch][k] || 1);
   let last = '';
   while (x < len - 24) {
     let seg = rng.wpick(W8);
@@ -194,6 +202,36 @@ function genLandBody(lv, rng, len, pound) {
       if (rng.chance(0.5)) lv.spawns.push({ x: (px + (dims[0] >> 1)) * T + 4, row: gr - dims[1] - 1, kind: 'bonepick' });
       if (rng.chance(0.5)) enemy(x + n - 2, gr);
       x += n;
+    } else if (seg === 'bigblocks') { // overlapping giant SMB3 blocks
+      const n = rng.range(11, 15); fill(x, x + n, gr);
+      const cols = ['#f8b0d0', '#88e078', '#88b8f8', '#f0f0f0', '#f8c870'];
+      let bx = x + 1;
+      for (let k = 0; k < 3 && bx < x + n - 3; k++) {
+        const bw = rng.range(3, 5), bh = rng.range(2, 5), top = Math.max(4, gr - bh);
+        for (let i = 0; i < bw; i++) if (tget(lv, bx + i, top) === 0) tset(lv, bx + i, top, TL.SEMI);
+        lv.deco.push({ type: 'bigblock', x: bx, row: top, w: bw, base: gr, c: rng.pick(cols) });
+        bones(bx + 1, bw - 2, top - 1);
+        if (rng.chance(0.4)) enemy(bx + 1, top);
+        bx += bw - rng.range(0, 1) + rng.range(0, 1);
+      }
+      if (rng.chance(0.5)) enemy(x + n - 2, gr);
+      x += n;
+    } else if (seg === 'notes') { // bouncy note blocks fling you up to a bonus
+      const n = rng.range(8, 11); fill(x, x + n, gr);
+      for (let i = 2; i < n - 2; i++) tset(lv, x + i, gr - 1, TL.NOTE);
+      bones(x + 2, n - 4, gr - 7);
+      if (gr - 9 >= 3 && rng.chance(0.5)) tset(lv, x + (n >> 1), gr - 9, TL.PAW);
+      x += n;
+    } else if (seg === 'clouds') { // cloud platforms over a pit
+      const gw = rng.range(6, 8); fill(x, x + 1, gr); hole(x + 1, gw);
+      for (let i = 1, k = 0; i + 2 <= gw; i += 3, k++) { const r = gr - 2 - (k % 2) * 2; for (let j = 0; j < 3; j++) tset(lv, x + i + j, r, TL.SEMI); lv.deco.push({ type: 'cloudplat', x: x + i, row: r, w: 3, base: r + 1 }); bones(x + i, 3, r - 2); }
+      fill(x + gw + 1, x + gw + 3, gr); x += gw + 3;
+    } else if (seg === 'wood') { // wood-block pyramid with a treat on top
+      const h = rng.range(2, 4), n = h * 2 + 4; fill(x, x + n, gr);
+      for (let i = 0; i < h; i++) for (let j = i; j < h * 2 - i; j++) tset(lv, x + 2 + j, gr - 1 - i, TL.WOOD);
+      lv.spawns.push({ x: (x + 1 + h) * T + 4, row: gr - h - 1, kind: 'bonepick' });
+      if (rng.chance(0.5)) enemy(x + n - 1, gr);
+      x += n;
     } else if (seg === 'mound') {
       const nm = rng.chance(0.35) ? 2 : 1; let cx = x + 1; fill(x, x + nm * 5 + 2, gr);
       for (let m = 0; m < nm; m++) {
@@ -241,12 +279,14 @@ function genWaterBody(lv, rng, len) {
       else if (r < 0.62 && rng.chance(0.5)) { tset(lv, cx, 9, TL.PAW); cx += 3; }
       else cx += 2;
     }
-    const ne = 2 + Math.floor(wn / 8) + Math.floor(diff * 3);
+    const ne = 1 + Math.floor(wn / 12) + Math.floor(diff * 2);
     for (let i = 0; i < ne; i++) addEnemyWater(lv, rng, x + 2 + rng.int(wn - 4));
     if (rng.chance(0.5)) lv.spawns.push({ x: (x + rng.int(wn)) * T, row: 2, kind: lv.world === 5 ? 'eagle' : 'eagle' });
     x += wn;
     const iw = rng.range(6, 11);
     island(x, iw, false);
+    // underwater step beside each bank so you can climb out
+    tset(lv, x - 1, 6, TL.SOLID); tset(lv, x + iw, 6, TL.SOLID);
     x += iw;
   }
   // remaining up to end region -> island
@@ -296,7 +336,11 @@ function assignContents(lv, rng) {
   for (let i = paws.length - 1; i > 0; i--) { const j = rng.int(i + 1); [paws[i], paws[j]] = [paws[j], paws[i]]; }
   let i = 0;
   const nb = 2 + (rng.chance(0.5) ? 1 : 0);
-  for (let k = 0; k < nb && i < paws.length; k++) lv.content[paws[i++]] = 'bacon';
+  { // bacon blocks spread far apart
+    const chosen = []; const rest = [];
+    for (const key of paws) { const kx = key % lv.w; if (chosen.length < Math.min(nb, 2) && chosen.every(c => Math.abs(c % lv.w - kx) >= 50)) chosen.push(key); else rest.push(key); }
+    chosen.forEach(key => lv.content[key] = 'bacon'); paws.length = 0; paws.push(...rest); i = 0;
+  }
   if (lv.hasChucker && i < paws.length) lv.content[paws[i++]] = 'chucker';
   if (lv.hasSquirrel && i < paws.length) lv.content[paws[i++]] = 'squirrel';
   for (; i < paws.length; i++) lv.content[paws[i]] = 'bone';
@@ -331,12 +375,13 @@ function assignMounds(lv, rng, len) {
 // ---------- sub rooms ----------
 const EXIT_WEIGHTS = { stairs: 30, ladder: 22, rope: 16, fence: 12, pallets: 9, trampoline: 7, rocket: 4 };
 let lastExitType = '';
-const ROOM_TEMPLATES = ['vault', 'cave', 'twofloor', 'pits', 'pillars', 'tunnel', 'treasure'];
+const ROOM_TEMPLATES = ['vault', 'cave', 'twofloor', 'pits', 'pillars', 'tunnel', 'treasure', 'notes', 'bigblocks', 'clouds', 'woodshelf'];
+let lastRoomTemplate = '';
 function genSub(parent, dest) {
   const rng = RNG(dest.seed);
-  const tmpl = rng.pick(ROOM_TEMPLATES);
-  const RW = { vault: 24, cave: 34, twofloor: 30, pits: 32, pillars: 28, tunnel: 40, treasure: 22 }[tmpl];
-  const lv = mkLevel(RW, dest.kind === 'chamber' ? 'chamber' : 'under');
+  let tmpl = rng.pick(ROOM_TEMPLATES), gtry = 0; while (tmpl === lastRoomTemplate && gtry++ < 10) tmpl = rng.pick(ROOM_TEMPLATES); lastRoomTemplate = tmpl;
+  const RW = { vault: 24, cave: 34, twofloor: 30, pits: 32, pillars: 28, tunnel: 40, treasure: 22, notes: 26, bigblocks: 30, clouds: 28, woodshelf: 26 }[tmpl] + rng.int(5);
+  const lv = mkLevel(RW, dest.kind === 'chamber' ? rng.pick(['chamber', 'chamber2']) : rng.pick(['under', 'under2', 'under3', 'under4', 'under5']));
   Object.assign(lv, { world: parent.world, lvl: parent.lvl, idx: parent.idx, diff: parent.diff, sub: true, music: 'under', isWater: false, template: tmpl });
   for (let x = 0; x < RW; x++) { groundCol(lv, x, 13); tset(lv, x, 2, TL.WALL); }
   for (let y = 2; y < 13; y++) { tset(lv, 0, y, TL.WALL); tset(lv, RW - 1, y, TL.WALL); }
@@ -390,6 +435,24 @@ function genSub(parent, dest) {
       for (let x = 5; x < EX0; x++) tset(lv, x, 8, x % 4 === 0 ? 0 : TL.BRICK);
       goodies.forEach((gd, i) => paw(6 + i * 4, 4, gd));
       break;
+    }
+    case 'notes': { // bounce on note blocks to grab bones up high
+      for (let x = 5; x < EX0 - 1; x++) if (x % 3 !== 0) tset(lv, x, 12, TL.NOTE);
+      for (let x = 5; x < EX0 - 1; x += 2) { bone(x, 5); bone(x + 1, 6); }
+      goodies.forEach((gd, i) => paw(8 + i * 6, 4, gd)); foes(6, EX0 - 2, 13); break;
+    }
+    case 'bigblocks': { // giant colored blocks to hop across
+      const cols = ['#f8b0d0', '#88e078', '#88b8f8', '#f0f0f0', '#f8c870'];
+      for (let x = 5, k = 0; x < EX0 - 4; k++) { const bw = 3 + (k % 2), bh = 2 + ((k * 7) % 4), top = 13 - bh; for (let i = 0; i < bw; i++) tset(lv, x + i, top, TL.SEMI); lv.deco.push({ type: 'bigblock', x, row: top, w: bw, base: 13, c: cols[k % cols.length] }); for (let i = 0; i < bw; i++) bone(x + i, top - 1); x += bw + 1; }
+      goodies.forEach((gd, i) => paw(9 + i * 8, 5, gd)); foes(6, EX0 - 3, 13); break;
+    }
+    case 'clouds': { // cloud steps up to a bone stash
+      for (let x = 5, k = 0; x < EX0 - 3; x += 4, k++) { const r = 11 - (k % 4) * 2; for (let j = 0; j < 3; j++) tset(lv, x + j, r, TL.SEMI); lv.deco.push({ type: 'cloudplat', x, row: r, w: 3, base: r + 1 }); bone(x, r - 1); bone(x + 1, r - 2); bone(x + 2, r - 1); }
+      goodies.forEach((gd, i) => paw(7 + i * 9, 4, gd)); hydrantAt(EX0 - 2, 13); break;
+    }
+    case 'woodshelf': { // wooden shelves stacked with treats
+      for (let r = 10; r >= 5; r -= 3) for (let x = 5 + (r % 2) * 2; x < EX0 - 2; x++) if ((x + r) % 6 < 4) { tset(lv, x, r, TL.WOOD); bone(x, r - 1); }
+      goodies.forEach((gd, i) => paw(10 + i * 6, 3, gd)); hydrantAt(6, 13); foes(8, EX0 - 3, 13); break;
     }
   }
   // ---- exit (never the same kind twice in a row) ----

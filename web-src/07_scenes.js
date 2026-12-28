@@ -10,12 +10,17 @@ const Game = {
   start(n) { this.num = n; this.players = [newPlayer(0)]; if (n === 2) this.players.push(newPlayer(1)); this.cur = 0; goIntro(); },
   otherAlive() { if (this.num < 2) return null; const o = 1 - this.cur; return this.players[o].over ? null : o; },
   onDeath() {
-    const pd = this.players[this.cur]; pd.lives--; pd.power = 0; this.saveTop();
+    const pd = this.players[this.cur]; pd.power = 0; this.saveTop();
+    if (settings.testMode) { // test mode: unlimited lives, restart right where you were
+      if (PS && PS.main) pd.respawn = { w: pd.world, l: pd.level, x: PS.safeX || 0 };
+      goIntro(); return;
+    }
+    pd.lives--;
     if (pd.lives <= 0) { pd.over = true; setScene(new GameOverScene(pd)); }
     else { const o = this.otherAlive(); if (o != null) this.cur = o; goIntro(); }
   },
   afterGameOver() { const o = this.otherAlive(); if (o != null) { this.cur = o; goIntro(); } else { this.saveTop(); setScene(new TitleScene()); } },
-  levelDone() { const pd = this.players[this.cur]; pd.level++; if (pd.level > 6) { pd.world++; pd.level = 1; } this.saveTop(); goIntro(); },
+  levelDone() { const pd = this.players[this.cur]; pd.respawn = null; pd.level++; if (pd.level > 6) { pd.world++; pd.level = 1; } this.saveTop(); goIntro(); },
   finalWin() { this.saveTop(); setScene(new EndingScene(this.players[this.cur])); },
   snapshot() { return { date: Date.now(), num: this.num, cur: this.cur, players: JSON.parse(JSON.stringify(this.players)) }; },
   load(s) { this.num = s.num; this.cur = s.cur; this.players = JSON.parse(JSON.stringify(s.players)); goIntro(); },
@@ -241,15 +246,15 @@ class ControlsScene {
 // ---------- help ----------
 const HELP_PAGES = [
   ['THE STORY', "CARLOS THE DARK GRAY FRENCH BULLDOG AND HIS BUDDY ARLO THE BRINDLE BOSTON TERRIER GOT SCOOPED UP AND HAULED TO THE CITY DOG POUND!\n\nBREAK OUT AND MAKE IT ALL THE WAY HOME TO YOUR HUMAN MAMA - THROUGH THE BIG CITY, THE WOODS, THE FIELDS, THE FARM, DOWN THE RIVER AND THROUGH A SMALL TOWN.\n\n6 WORLDS OF 6 LEVELS. A BOSS DOG GUARDS THE END OF EVERY WORLD... THEN ONE LAST STRETCH DOWN THE STREET PAST THE TAVERN."],
-  ['CONTROLS', "D-PAD / ARROWS: MOVE\nA (KEY X): JUMP - HOLD FOR HIGHER\nB (KEY Z): HOLD TO RUN. TAP TO THROW TENNIS BALLS WHEN YOU HAVE THE CHUCKER\nDOWN: PEE ON A HYDRANT, DIG ON A DIRT MOUND, ENTER AN UNDERWATER PIPE\nUP: CLIMB LADDERS, ROPES, FENCES, PALLETS\nSTART (ENTER/ESC): PAUSE, SAVE, OPTIONS\n\nPHONES AND TABLETS GET ON-SCREEN BUTTONS. TV BOXES START WITHOUT THEM - USE A GAMEPAD. CHANGE IT ALL IN CONTROLLER SETUP."],
+  ['CONTROLS', "D-PAD / ARROWS: MOVE\nA (KEY X): JUMP - HOLD FOR HIGHER\nB (KEY Z): HOLD TO RUN. TAP TO THROW TENNIS BALLS WHEN YOU HAVE THE CHUCKER\nDOWN: PEE ON A HYDRANT, DIG ON A DIRT MOUND, ENTER AN UNDERWATER PIPE\nUP: CLIMB LADDERS, ROPES, FENCES, PALLETS\nSTART (ENTER/ESC): PAUSE, SAVE, OPTIONS\nFIRE TV REMOTE: FAST FORWARD = JUMP, PLAY/PAUSE = RUN + THROW, BACK = PAUSE\n\nPHONES AND TABLETS GET ON-SCREEN BUTTONS. TV BOXES START WITHOUT THEM - USE A GAMEPAD. CHANGE IT ALL IN CONTROLLER SETUP."],
   ['POWER-UPS', "HIT PAW BLOCKS FROM BELOW.\n\nBACON: GROW BIG. YOUR COLLAR FLASHES BLUE AND YOU BARK HIGH-MID-LOW. GET HURT AND YOU SHRINK (LOW-MID-HIGH).\n\nCHUCKER (FROM WORLD 3): GROW AND CARRY A BALL LAUNCHER. COLLAR GLOWS BRIGHT BLUE. TAP B TO FLING BLUE TENNIS BALLS.\n\nSQUIRREL (FROM WORLD 3): CHASE IT DOWN! IT RIDES ON YOUR BACK - 10 SECONDS OF INVINCIBILITY. RAINBOW COLLAR... WHEN IT FLASHES RED, TIME IS ALMOST UP."],
   ['HYDRANTS AND DIGGING', "STOP AT A FIRE HYDRANT AND PRESS DOWN TO PEE ON IT FOR 500 POINTS. ABOUT 1 IN 10 HYDRANTS GIVES A 1UP - LISTEN FOR THE HOWL!\n\nDIRT MOUNDS: STAND ON TOP AND PRESS DOWN TO DIG. MOST ARE EMPTY. SOME HIDE BONES. A FEW HIDE A SNACK - BURGER, TACO, WING OR PIZZA! SOME ARE SECRET TUNNELS.\n\nLEAVE A TUNNEL BY STAIRS, LADDER, ROPE, FENCE, PALLETS, TRAMPOLINE... OR IF YOU ARE LUCKY, A ROCKET.\n\n100 BONES = 1UP."],
   ['WATER', "WORLD 5 AND LEVEL 6-1 HAVE WATER.\n\nYOU DOGGY PADDLE AT THE SURFACE. HOLD DOWN TO DIVE. TAP A TO PADDLE UP. PRESS A AT THE SURFACE TO HOP OUT ONTO LAND.\n\nWATCH THE AIR METER AT THE TOP: ONLY 10 SECONDS UNDERWATER!\n\nGREEN PIPES ON THE BOTTOM LEAD TO SAFE AIR POCKETS. STAND ON ONE AND PRESS DOWN."],
   ['ZOOMIES!', "EVERY LEVEL ENDS AT A HOUSE. RUN INSIDE!\n\nHOLD B AND RUN BACK AND FORTH TO FILL THE ZOOMIES BAR. THEN RUN PAST THE DOG TOY TO LEAP ONTO THE COUCH: 1000 TO 9000 POINTS.\n\nWHEN THE BAR HITS 100% IT HOLDS FOR A MOMENT - CROSS THE TOY THEN FOR A PERFECT 10000!\n\nGO OVER 100% AND YOU RUN OUT OF STEAM... AND FLOP DOWN IN FRONT OF THE COUCH. AWKWARD."],
   ['ENEMIES', "8 CAT BREEDS ON EVERY LEVEL: RAGDOLL (EASY), PERSIAN, BRITISH SHORTHAIR, SIAMESE, MAINE COON, ABYSSINIAN, BENGAL AND THE NASTY SPHYNX.\n\nW1 CITY: RATS, ROACHES, NINJA TURTLES, KIDS ON BIKES\nW2 WOODS: SNAKES, OWLS, COYOTES, BADGERS, BEARS\nW3 FIELDS: RABBITS, PHEASANTS, DEER, DNR, HUNTERS\nW4 FARM: CHICKENS, GOATS, COWS, HORSES, COWBOYS\nW5 RIVER: OTTERS, FISH, LINES, FRANKIE, ERIN, EAGLES, ANIMAL CONTROL\nW6 TOWN: RACCOONS, MOLES, WOODCHUCKS, NEIGHBORS, PIZZA KIDS, AND 4 COURIERS"],
-  ['THE COURIERS', "BROWN BOX COURIER: TOSSES SMALL BOXES.\n\nPURPLE EXPRESS COURIER: TOUGHER, THROWS BIG BOXES.\n\nBLUE VEST DRIVER: EVEN TOUGHER, CHUCKS CELL PHONES.\n\nMAIL CARRIER: THE TOUGHEST. PEPPER SPRAY! STAY BACK.\n\nJUMP ON ENEMIES TO STOP THEM. BIG ONES TAKE MORE THAN ONE HIT."],
-  ['BOSS DOGS', "W1 PEACHES - PITBULL, DEEP GROWL\nW2 SMOKEY - GOOFY BOXER, BOOF!\nW3 KOA - GIANT NEWFOUNDLAND (NAPPING)\nW4 RIGSBY + GEMMA - BOSTON TERRIERS (HE JUMPS, SHE THROWS HER BALL)\nW5 HECTOR - YAPPY CHIHUAHUA IN A PONCHO\nW6 MORTY - BIG FAT BULLDOG (DO NOT WAKE)\nFINAL - SUE, CATTLE DOG AT THE TAVERN\n\nJUMP ON THEIR HEADS OR PELT THEM WITH TENNIS BALLS UNTIL THEY ARE ALL TUCKERED OUT."],
-  ['SAVING AND 2 PLAYERS', "PRESS START IN A LEVEL, THEN SAVE GAME. THERE ARE 10 SAVE SLOTS. PICK CONTINUE SAVED GAME ON THE TITLE SCREEN TO RESUME. LOADING RESTARTS THE LEVEL YOU SAVED IN.\n\n2 PLAYER GAME: CARLOS AND ARLO TAKE TURNS LIKE THE CLASSICS - WHEN ONE LOSES A LIFE, THE OTHER PLAYS.\n\nEXIT GAME ON THE TITLE OR PAUSE MENU SHUTS THE GAME DOWN."],
+  ['THE COURIERS', "ALL-BROWN COURIER (BROWN HAT): TOSSES SMALL BOXES.\n\nWHITE + BLUE COURIER: TOUGHER, THROWS BIG BOXES.\n\nBLUE VEST + SHORTS DRIVER: EVEN TOUGHER, CHUCKS CELL PHONES.\n\nRED, WHITE + BLUE MAIL CARRIER (WHITE HAT): THE TOUGHEST. PEPPER SPRAY! STAY BACK.\n\nJUMP ON ENEMIES TO STOP THEM. BIG ONES TAKE MORE THAN ONE HIT."],
+  ['BOSS DOGS', "W1 PEACHES - PITBULL, DEEP GROWL\nW2 SMOKEY - GOOFY BOXER, BOOF!\nW3 KOA - GIANT NEWFOUNDLAND (NAPPING)\nW4 RIGSBY + GEMMA - BOSTON TERRIERS (BOTH AT ONCE!)\nW5 HECTOR - YAPPY CHIHUAHUA IN A PONCHO\nW6 MORTY - BIG FAT BULLDOG (DO NOT WAKE)\nFINAL - SUE, CATTLE DOG AT THE TAVERN\n\nJUMP ON THEIR HEADS OR PELT THEM WITH TENNIS BALLS UNTIL THEY ARE ALL TUCKERED OUT."],
+  ['SAVING AND 2 PLAYERS', "PRESS START IN A LEVEL, THEN SAVE GAME. THERE ARE 10 SAVE SLOTS. PICK CONTINUE SAVED GAME ON THE TITLE SCREEN TO RESUME. LOADING RESTARTS THE LEVEL YOU SAVED IN.\n\nTEST MODE (IN LEVEL SELECT): UNLIMITED LIVES, AND YOU RESTART RIGHT WHERE YOU DIED.\n\n2 PLAYER GAME: CARLOS AND ARLO TAKE TURNS LIKE THE CLASSICS - WHEN ONE LOSES A LIFE, THE OTHER PLAYS.\n\nEXIT GAME ON THE TITLE OR PAUSE MENU SHUTS THE GAME DOWN."],
 ];
 class HelpScene {
   constructor() { this.pg = 0; this.t = 0; }
@@ -280,7 +285,7 @@ class IntroScene {
     ctext(LEVEL_SUBTITLES[Math.min(7, pd.world)][Math.min(5, pd.level - 1)] || '', 98, '#ffe060');
     ctext(THEMES[WORLD_THEME[Math.min(7, pd.world)]].name, 110, '#8890a8');
     drawDog(96, 126, { who: pd.who, sc: 1.4, pose: 'stand', collar: '#fff', tongue: (this.t >> 4) % 2 ? 2 : 0 });
-    text('×  ' + pd.lives, 130, 138, '#fff');
+    text(settings.testMode ? 'TEST MODE' : '×  ' + pd.lives, 130, 138, settings.testMode ? '#80ff80' : '#fff');
     ctext(pd.name, 166, pd.who === 'carlos' ? '#ff9090' : '#ffb060');
   }
 }
@@ -547,7 +552,7 @@ class EndingScene {
 // ---------- level select ----------
 class LevelSelect {
   constructor() { this.w = 1; this.l = 1; this.boss = false; this.np = 1; this.sel = 0; this.t = 0; }
-  rows() { return ['world', 'level', 'boss', 'players', 'start', 'back']; }
+  rows() { return ['world', 'level', 'boss', 'players', 'test', 'start', 'back']; }
   update() {
     this.t++; const m = menuIn.pressed, rows = this.rows(), r = rows[this.sel];
     if (m.up) { this.sel = (this.sel + rows.length - 1) % rows.length; SFX.blip(); }
@@ -559,6 +564,7 @@ class LevelSelect {
       if (r === 'level' && this.w < 7) this.l = (this.l + d + 5) % 6 + 1;
       if (r === 'boss') this.boss = !this.boss;
       if (r === 'players') this.np = 3 - this.np;
+      if (r === 'test') { settings.testMode = !settings.testMode; saveSettings(); }
       SFX.blip();
     }
     if (m.ok && this.t > 5) {
@@ -566,6 +572,7 @@ class LevelSelect {
       else if (r === 'back') popOverlay();
       else if (r === 'boss') this.boss = !this.boss;
       else if (r === 'players') this.np = 3 - this.np;
+      else if (r === 'test') { settings.testMode = !settings.testMode; saveSettings(); }
     }
   }
   draw() {
@@ -575,18 +582,19 @@ class LevelSelect {
       world: 'WORLD:  < ' + (this.w >= 7 ? 'FINAL' : this.w) + ' >   ' + THEMES[WORLD_THEME[this.w]].name,
       level: 'LEVEL:  < ' + (this.w >= 7 ? '-' : this.l) + ' >   ' + (LEVEL_SUBTITLES[this.w][this.w >= 7 ? 0 : this.l - 1] || ''),
       boss: 'START AT: ' + (this.boss ? (bossLvl ? 'THE BOSS FIGHT' : 'BOSS (ONLY ON X-6/FINAL)') : 'BEGINNING OF LEVEL'),
-      players: 'PLAYERS: ' + this.np, start: 'START!', back: 'BACK'
+      players: 'PLAYERS: ' + this.np, test: 'TEST MODE (UNLIMITED LIVES): ' + (settings.testMode ? 'ON' : 'OFF'), start: 'START!', back: 'BACK'
     };
-    this.rows().forEach((r, i) => { const y = 52 + i * 18, sel = i === this.sel; if (sel) R(8, y - 4, W - 16, 13, '#24345a'); text(lab[r], 16, y, sel ? '#fff' : '#b0c0e0'); });
+    this.rows().forEach((r, i) => { const y = 46 + i * 17, sel = i === this.sel; if (sel) R(8, y - 4, W - 16, 13, '#24345a'); text(lab[r], 16, y, sel ? '#fff' : '#b0c0e0'); });
     const bk = BOSS_BY_WORLD[this.w];
-    if (bossLvl) ctext('BOSS: ' + (bk === 'rigsbygemma' ? 'RIGSBY & GEMMA' : BOSSES[bk].name), 166, '#ff9090');
+    if (bossLvl) ctext('BOSS: ' + (bk === 'rigsbygemma' ? 'RIGSBY & GEMMA' : BOSSES[bk].name), 172, '#ff9090');
+    if (settings.testMode) ctext('TEST MODE: NO GAME OVERS. YOU RESTART WHERE YOU DIED.', 186, '#80ff80');
     ctext('LEFT/RIGHT TO CHANGE  -  A TO START', 210, '#8890a8');
   }
 }
 // ---------- updates ----------
 const UPDATE_APK = 'https://raw.githubusercontent.com/robreichstetter/Super-Carlos-Buddies/main/super-carlos-buddies.apk';
 const UPDATE_INFO = 'https://raw.githubusercontent.com/robreichstetter/Super-Carlos-Buddies/main/version.json';
-const WEB_VERSION = '1.1';
+const WEB_VERSION = '3.0';
 function appVersion() { try { if (window.Android && Android.getVersionCode) return { code: Android.getVersionCode(), name: Android.getVersionName() }; } catch (e) { } return { code: 0, name: WEB_VERSION + ' (BROWSER)' }; }
 class UpdateScene {
   constructor() { this.t = 0; this.sel = 0; this.status = 'CHECKING FOR UPDATES...'; this.remote = null; this.check(); }

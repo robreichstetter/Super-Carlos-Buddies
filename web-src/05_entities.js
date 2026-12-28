@@ -1,6 +1,6 @@
 // ================= ENTITIES =================
 let PS = null; // active play scene
-const PH = { walkMax: 1.5, runMax: 2.6, accW: 0.06, accR: 0.09, dec: 0.08, skid: 0.18, gHold: 0.21, gFall: 0.55, jumpV: 5.0, jumpRunBonus: 0.32, maxFall: 5.5 };
+const PH = { walkMax: 1.45, runMax: 2.5, accW: 0.05, accR: 0.075, dec: 0.1, skid: 0.18, gHold: 0.21, gFall: 0.55, jumpV: 5.0, jumpRunBonus: 0.32, maxFall: 5.5 };
 function isSolidT(lv, tx, ty) { if (tx < 0 || tx >= lv.w) return true; if (ty < 0 || ty >= 15) return false; return SOLID[lv.t[ty * lv.w + tx]] === 1; }
 function moveX(e, dx) {
   e.x += dx; e.hitWall = false;
@@ -15,7 +15,11 @@ function moveY(e, dy) {
   const lv = PS.lv, l = Math.floor((e.x + 1) / T), r = Math.floor((e.x + e.w - 1.01) / T);
   if (dy > 0) {
     const ty = Math.floor((e.y + e.h - 0.01) / T);
-    for (let tx = l; tx <= r; tx++) if (isSolidT(lv, tx, ty) && tx >= 0 && tx < lv.w) { e.y = ty * T - e.h; e.vy = 0; e.onGround = true; break; }
+    for (let tx = l; tx <= r; tx++) {
+      if (tx < 0 || tx >= lv.w) continue;
+      const semi = ty >= 0 && ty < 15 && lv.t[ty * lv.w + tx] === TL.SEMI && (e.y + e.h - dy) <= ty * T + 0.5;
+      if (isSolidT(lv, tx, ty) || semi) { e.y = ty * T - e.h; e.vy = 0; e.onGround = true; break; }
+    }
   } else if (dy < 0) {
     const ty = Math.floor(e.y / T);
     let hit = []; for (let tx = l; tx <= r; tx++) if (isSolidT(lv, tx, ty) && tx >= 0 && tx < lv.w) hit.push(tx);
@@ -49,7 +53,7 @@ class Player {
     this.w = 12; this.h = 12; this.setSize(true);
     this.x = 40; this.y = 100; this.vx = 0; this.vy = 0; this.dir = 1;
     this.state = 'normal'; this.inv = 0; this.star = 0; this.growT = 0; this.shrinkT = 0; this.growFlash = 0;
-    this.anim = 0; this.fireCd = 0; this.breath = 10; this.timer = 0; this.onGround = false; this.jumping = false;
+    this.anim = 0; this.fireCd = 0; this.throwT = 0; this.stompT = 0; this.breath = 10; this.timer = 0; this.onGround = false; this.jumping = false;
   }
   get big() { return this.power > 0; }
   setSize(init) {
@@ -90,13 +94,14 @@ class Player {
   }
   update(inp) {
     const lv = PS.lv;
-    this.anim++;
+    this.anim++; this.prevBottom = this.y + this.h; if (this.stompT > 0) this.stompT--;
     if (this.inv > 0) this.inv--;
     if (this.growFlash > 0) this.growFlash--;
     if (this.fireCd > 0) this.fireCd--;
     if (this.star > 0) {
       this.star--;
-      if (this.star === 120) SFX.warn();
+      if (this.star <= 120 && this.star % 20 === 0) SFX.alarm(); // warning: squirrel is about to hop off
+      if (this.star === 120) Music.tempo = 1.25;
       if (this.star === 0) { PS.ents.push(new SquirrelLeave(this)); Music.play(PS.lv.music, true); if (PS.hurry) Music.tempo = 1.3; }
     }
     const st = this.state;
@@ -170,17 +175,19 @@ class Player {
     if (Math.abs(this.vx) > max) this.vx = Math.sign(this.vx) * Math.max(max, Math.abs(this.vx) - 0.06);
     if (wet) {
       const floatY = lv.surf - this.h * 0.55;
-      const atSurf = this.y <= floatY + 2;
+      const atSurf = this.y <= floatY + 14; // near the surface counts, so hopping out is easy
       if (inp.held.down) this.vy = Math.min(this.vy + 0.12, 1.5);
       else this.vy = Math.max(this.vy - 0.05, -1.1);
       if (inp.pressed.a) {
         if (atSurf) { this.vy = -5.4; this.jumpOut = true; this.jumping = true; SFX.jump(); }
         else { this.vy = -2.2; SFX.bubble(); }
       }
+      // swimming into a bank near the surface: climb right out onto it
+      if (!this.jumpOut && ax && this.hitWall && this.y < lv.surf + 16) { this.vy = -5.8; this.jumpOut = true; this.jumping = true; SFX.jump(); }
       if (!this.jumpOut && this.y < floatY && this.vy < 0) { this.y = floatY; this.vy = 0; }
       if (this.jumpOut) this.vy += 0.15;
       if (this.y > lv.surf + 2) { this.breath -= 1 / 60; if (this.breath < 3 && this.anim % 30 === 0) SFX.warn(); if (this.anim % 40 === 0) PS.parts.push(new Particle(this.x + this.w, this.y, 0, -0.6, '#cfefff', 60, 2, 0)); }
-      else this.breath = Math.min(10, this.breath + 4 / 60);
+      else this.breath = Math.min(10, this.breath + 8 / 60);
       if (this.breath <= 0) { this.breath = 0; PS.toast('OUT OF AIR!'); this.die(); return; }
     } else {
       if (this.jumpOut && this.vy >= 0) this.jumpOut = false;
@@ -288,7 +295,8 @@ class Ball {
 
 // ---------- items ----------
 class Item {
-  constructor(kind, x, y, fromBlock) {
+  constructor(kind, x, y, fromBlock, dir) {
+    this.side = dir || 1;
     this.kind = kind; this.x = x; this.y = y; this.w = kind === 'bonepick' ? 8 : 14; this.h = kind === 'bonepick' ? 6 : 12;
     this.vx = 0; this.vy = 0; this.emerge = fromBlock ? 16 : 0; this.t = 0; this.isItem = true;
     if (kind === 'bonepop') { this.vy = -5; this.life = 30; }
@@ -298,8 +306,8 @@ class Item {
     this.t++;
     if (this.kind === 'bonepop') { this.y += this.vy; this.vy += 0.35; if (--this.life <= 0) { this.dead = true; } return; }
     if (this.static) return;
-    if (this.emerge > 0) { this.y -= 1; this.emerge--; if (this.emerge === 0) { if (this.kind === 'bacon') this.vx = 1.0; if (this.kind === 'squirrel') { this.vx = 1.6; this.vy = -4; } } return; }
-    if (this.kind === 'chucker') return;
+    if (this.emerge > 0) { this.y -= 1; this.emerge--; if (this.emerge === 0) { if (this.kind === 'bacon') this.vx = 1.0 * this.side; if (this.kind === 'squirrel') { this.vx = 1.6 * this.side; this.vy = -4; } if (this.kind === 'chucker') { this.vx = 0.8 * this.side; this.slide = 20; } } return; }
+    if (this.kind === 'chucker') { if (this.slide > 0) { this.slide--; moveX(this, this.vx); this.vy = Math.min(this.vy + 0.3, 4); moveY(this, this.vy); } return; }
     this.vy = Math.min(this.vy + 0.3, 4);
     moveX(this, this.vx); if (this.hitWall) this.vx = -this.vx;
     moveY(this, this.vy);
@@ -345,7 +353,7 @@ const KD = {
   horse: { t: 'quad', w: 30, h: 26, spd: 0.7, beh: 'charge', hp: 2, pts: 700 },
   cowboy: { t: 'human', w: 12, h: 24, spd: 0.35, beh: 'throw', proj: 'lasso', rate: 140, hp: 2, pts: 600 },
   otter: { t: 'quad', w: 18, h: 8, spd: 0.7, beh: 'surface', hp: 1, pts: 200 },
-  fish: { t: 'fish', w: 14, h: 8, spd: 0.6, beh: 'swim', hp: 1, pts: 200 },
+  fish: { t: 'fish', w: 14, h: 8, spd: 0.45, beh: 'swim', hp: 1, pts: 200 },
   jumpfish: { t: 'fish', w: 14, h: 8, spd: 0, beh: 'jumpfish', hp: 1, pts: 200 },
   line: { t: 'line', w: 6, h: 8, beh: 'line', hp: 99, pts: 0, invuln: 1 },
   frankie: { t: 'diver', w: 24, h: 10, spd: 0.4, beh: 'diver', hp: 2, pts: 800, name: 'FRANKIE' },
@@ -368,10 +376,10 @@ const OUTFITS = {
   cowboy: { shirt: '#b03030', trim: '#f0e0e0', pants: '#3a5a9a', shoes: '#4a2a10', belt: '#e0b040', hat: { type: 'cowboy', c: '#7a4a20' } },
   acontrol: { shirt: '#2a3a6a', pants: '#1a2a4a', shoes: '#111', trim: '#e0c040', hat: { type: 'cap', c: '#2a3a6a' } },
   pizza: { shirt: '#d02020', pants: '#2a2a2a', shoes: '#111', hat: { type: 'cap', c: '#d02020', c2: '#fff' } },
-  ups: { shirt: '#5a3b1c', pants: '#5a3b1c', shoes: '#2a1a0a', trim: '#e0b020', hat: { type: 'cap', c: '#5a3b1c', c2: '#e0b020' } },
-  fedex: { shirt: '#4a2a8a', pants: '#2a2a2a', shoes: '#111', trim: '#ff7a00', sleeve: '#4a2a8a', hat: { type: 'cap', c: '#2a2a2a', c2: '#ff7a00' } },
-  amazon: { shirt: '#4a4a4a', vest: '#1f6fbf', pants: '#2a2a3a', shoes: '#111', hat: { type: 'cap', c: '#1a1a1a', c2: '#1f6fbf' } },
-  usps: { shirt: '#9fb6cf', pants: '#1f2f5a', stripe: '#000', shoes: '#111', trim: '#c02020', hat: { type: 'pith', c: '#1f2f5a' } },
+  ups: { shirt: '#5a3b1c', pants: '#5a3b1c', shoes: '#2a1a0a', belt: '#3a2410', collar: '#4a2e14', hat: { type: 'cap', c: '#4a2e14', c2: '#3a2410' } },
+  fedex: { shirt: '#f4f4f4', sleeve: '#f4f4f4', collar: '#1f4fae', pants: '#1f4fae', shoes: '#111', belt: '#1a2a5a', hat: { type: 'cap', c: '#1f4fae', c2: '#f4f4f4' } },
+  amazon: { shirt: '#3c3c44', vest: '#1f6fdf', shorts: true, pants: '#1f5fbf', socks: '#ffffff', shoes: '#222', hat: { type: 'cap', c: '#1f6fdf', c2: '#1a4f9f' } },
+  usps: { shirt: '#f4f4f4', stripes: ['#d02020', '#1f3f9f'], pants: '#1f3f9f', stripe: '#d02020', shoes: '#111', bag: '#1f3f9f', hat: { type: 'pith', c: '#f8f8f8', c2: '#1f3f9f' } },
 };
 function makeHumanLook(kind, rng) {
   const female = rng.chance(0.5);
@@ -387,7 +395,7 @@ function makeHumanLook(kind, rng) {
 // ---------- projectiles ----------
 const PROJ = {
   pizza: { w: 8, h: 8, vx: 1.6, vy: -3, g: 0.15 }, box: { w: 7, h: 7, vx: 1.5, vy: -3.2, g: 0.15 }, bigbox: { w: 11, h: 10, vx: 1.8, vy: -3.6, g: 0.16 },
-  phone: { w: 5, h: 8, vx: 2.8, vy: 0, g: 0 }, sauce: { w: 5, h: 5, vx: 2.0, vy: -2.6, g: 0.14 }, lasso: { w: 12, h: 10, vx: 2.2, vy: 0, g: 0, life: 90 },
+  phone: { w: 5, h: 8, vx: 2.8, vy: 0, g: 0 }, sauce: { w: 5, h: 5, vx: 2.0, vy: -2.6, g: 0.14 }, lasso: { w: 8, h: 8, vx: 0, vy: 0, g: 0, life: 50 },
   net: { w: 10, h: 10, vx: 1.5, vy: -3, g: 0.14 }, ticket: { w: 7, h: 5, vx: 1.0, vy: -1, g: 0.02 }, decoy: { w: 10, h: 7, vx: 1.7, vy: -3.3, g: 0.15 },
   hairball: { w: 6, h: 6, vx: 1.5, vy: 0, g: 0 }, bossball: { w: 7, h: 7, vx: 2.0, vy: -3.8, g: 0.2, life: 240 }, wave: { w: 10, h: 14, vx: 2.2, vy: 0, g: 0, life: 110 }, peanut: { w: 5, h: 4, vx: 1.8, vy: -3.8, g: 0.16 },
   spray: { w: 5, h: 5, vx: 1.8, vy: 0, g: 0, life: 38 },
@@ -398,6 +406,10 @@ class Proj {
     this.vx = d.vx * dir * ((o && o.sp) || 1); this.vy = (o && o.vy != null) ? o.vy : d.vy; this.life = d.life || 300; this.t = 0; this.dir = dir; this.isProj = true;
   }
   update() {
+    if (this.kind === 'lasso' && this.owner) { // lasso reaches out his own height (24px) then snaps back
+      this.t++; const o = this.owner; if (o.state !== 'live' || this.t > 50) { this.dead = true; return; }
+      this.len = Math.round(24 * Math.sin(Math.PI * this.t / 50)); this.hx = o.x + o.w / 2 + this.dir * 4; this.x = this.hx + this.dir * this.len - this.w / 2; this.y = o.y + 4; return;
+    }
     this.t++; this.x += this.vx; this.vy += this.g; this.y += this.vy;
     if (this.kind === 'ticket') this.vy = Math.sin(this.t * 0.15) * 0.8 + 0.3;
     if (--this.life <= 0 || this.y > H + 10 || this.x < PS.camX - 40 || this.x > PS.camX + W + 40) this.dead = true;
@@ -413,7 +425,7 @@ class Proj {
       case 'bigbox': R(x, y, 11, 10, '#a07840'); R(x + 5, y, 2, 10, '#e0d0a0'); R(x, y, 11, 1, '#c09860'); R(x + 1, y + 6, 3, 2, '#fff'); break;
       case 'phone': R(x, y, 5, 8, '#1a1a1a'); R(x + 1, y + 1, 3, 5, (t >> 2) % 2 ? '#60c0ff' : '#a0e0ff'); break;
       case 'sauce': R(x, y + 1, 5, 4, '#f0f0f0'); R(x, y, 5, 2, '#d02020'); break;
-      case 'lasso': { const r = 4 + Math.sin(this.t * 0.3) * 1.5; g.strokeStyle = '#c8a060'; g.lineWidth = 1; g.beginPath(); g.ellipse(x + 6, y + 5, r + 2, r, 0, 0, 7); g.stroke(); R(this.dir > 0 ? x - 30 : x + 12, y + 5, 30, 1, '#c8a060'); break; }
+      case 'lasso': { const hx = Math.round((this.hx || this.x) - cx), lx = x + 4; R(Math.min(hx, lx), y + 3, Math.abs(lx - hx) + 1, 1, '#c8a060'); g.strokeStyle = '#c8a060'; g.lineWidth = 1; g.beginPath(); g.ellipse(lx + 0.5, y + 3.5, 4, 3, 0, 0, 7); g.stroke(); break; }
       case 'net': R(x, y, 10, 10, 'rgba(200,200,200,0.5)'); for (let i = 0; i < 10; i += 3) { R(x + i, y, 1, 10, '#ddd'); R(x, y + i, 10, 1, '#ddd'); } break;
       case 'ticket': R(x, y, 7, 5, '#fafafa'); R(x + 1, y + 1, 5, 1, '#c02020'); R(x + 1, y + 3, 4, 1, '#888'); break;
       case 'decoy': R(x + 2, y + 2, 8, 4, '#6a4a2a'); R(x + 7, y, 3, 3, '#2a6a3a'); R(x + 10, y + 1, 2, 1, '#e0b030'); R(x, y + 2, 2, 2, '#4a2a1a'); break;
@@ -454,7 +466,8 @@ class Enemy {
     dir = dir || Math.sign(this.vx) || this.dir;
     const ax = dir > 0 ? this.x + this.w + dist : this.x - dist;
     const fy = Math.floor((this.y + this.h + 2) / T);
-    return isSolidT(PS.lv, Math.floor(ax / T), fy) || isSolidT(PS.lv, Math.floor(ax / T), fy + 1);
+    const tx = Math.floor(ax / T), fl = (y) => isSolidT(PS.lv, tx, y) || tget(PS.lv, tx, y) === TL.SEMI;
+    return fl(fy) || fl(fy + 1);
   }
   physics(grav) {
     this.vy = Math.min(this.vy + (grav == null ? 0.35 : grav), 5);
@@ -497,7 +510,7 @@ class Enemy {
         if (this.cool <= 0 && adx < 170 && pl.x > PS.camX - 10) {
           this.faceP(); this.throwT = 15; this.cool = this.rate;
           if (d.proj === 'spray') { SFX.spray(); for (let i = 0; i < 9; i++) { const pr = new Proj('spray', this.x + this.w / 2 + this.dir * 8, this.y + 6, this.dir, { vy: (Math.random() - 0.5) * 0.8, sp: 0.6 + i * 0.08 }); pr.life = 30 + i * 2; PS.ents.push(pr); } }
-          else { SFX.throwS(); PS.ents.push(new Proj(d.proj, this.x + this.w / 2 + this.dir * 6, this.y + 4, this.dir)); }
+          else { SFX.throwS(); const pr = new Proj(d.proj, this.x + this.w / 2 + this.dir * 6, this.y + 4, this.dir); pr.owner = this; PS.ents.push(pr); }
         }
         break;
       case 'fly': this.x -= this.spd; this.y = this.baseY + Math.sin(this.t * 0.04) * 22; if (this.x < PS.camX - 40) this.dead = true; this.dir = -1; break;
@@ -530,9 +543,11 @@ class Enemy {
         else { this.y += this.jumpV; this.x += this.dir * 0.8; this.jumpV += 0.2; if (this.jumpV > 0 && this.y >= this.baseY) { this.jumpV = 0; this.jt = 90 + Math.floor(Math.random() * 60); } }
         break;
       case 'line': this.y = this.baseY + (Math.sin(this.t * 0.025) * 0.5 + 0.5) * this.amp; break;
-      case 'diver': {
-        const ty = clamp(pl.y, PS.lv.surf + 14, 12 * T - this.h);
-        if (adx < 180) { this.x += Math.sign(dx) * this.spd; this.y += Math.sign(ty - this.y) * this.spd * 0.6; this.dir = Math.sign(dx) || 1; }
+      case 'diver': { // divers just float along the bottom and never come up
+        if (this.floorY == null) { let r = Math.floor((this.y + this.h) / T); while (r < 14 && !isSolidT(PS.lv, Math.floor((this.x + this.w / 2) / T), r)) r++; this.floorY = r * T - this.h - 2; }
+        this.y = this.floorY + Math.sin(this.t * 0.04) * 1.5;
+        this.x += this.dir * this.spd * 0.5; if (Math.abs(this.x - this.homeX) > 48) this.dir = -this.dir;
+        const ahead = Math.floor((this.x + (this.dir > 0 ? this.w + 2 : -2)) / T); if (isSolidT(PS.lv, ahead, Math.floor((this.y + this.h / 2) / T)) || PS.lv.water[ahead] < 0) this.dir = -this.dir;
         if (this.t % 50 === 0) PS.parts.push(new Particle(this.x + this.w / 2, this.y, 0, -0.5, '#cfefff', 70, 2, 0));
         break;
       }
@@ -592,15 +607,15 @@ class Enemy {
 
 // ---------- bosses ----------
 const BOSSES = {
-  peaches: { name: 'PEACHES', hp: 3, spd: 1.0, w: 30, h: 20, moves: ['walk', 'charge', 'charge', 'bark'], intro: 'stand', snd: 'growl', wave: '#ff9ad0' },
-  smokey: { name: 'SMOKEY', hp: 4, spd: 1.2, w: 28, h: 22, moves: ['hop', 'charge', 'hop', 'walk'], intro: 'stand', snd: 'boof', wave: '#f0c040' },
-  koa: { name: 'KOA', hp: 5, spd: 0.75, w: 44, h: 28, moves: ['slam', 'walk', 'bark', 'slam'], intro: 'sleep', snd: 'softwoof', wave: '#c0a080' },
+  peaches: { name: 'PEACHES', hp: 2, spd: 0.85, w: 30, h: 20, moves: ['walk', 'charge', 'charge', 'bark'], intro: 'stand', snd: 'growl', wave: '#ff9ad0' },
+  smokey: { name: 'SMOKEY', hp: 3, spd: 1.0, w: 30, h: 26, moves: ['hop', 'charge', 'hop', 'walk'], intro: 'stand', snd: 'boof', wave: '#f0c040' },
+  koa: { name: 'KOA', hp: 3, spd: 0.65, w: 48, h: 32, moves: ['slam', 'walk', 'bark', 'slam'], intro: 'sleep', snd: 'softwoof', wave: '#c0a080' },
   ruby: { name: 'RUBY', hp: 5, spd: 1.6, w: 32, h: 22, moves: ['charge', 'bark', 'hop', 'charge'], intro: 'stand', snd: 'highbark', wave: '#ffcb05' },
-  rigsby: { name: 'RIGSBY', hp: 4, spd: 1.4, w: 24, h: 24, moves: ['hop', 'hop', 'charge', 'hop', 'bark'], intro: 'stand', snd: 'rigsby', wave: '#ffffff', hopV: -6.6 },
-  gemma: { name: 'GEMMA', hp: 4, spd: 0.9, w: 24, h: 18, moves: ['ball', 'walk', 'ball', 'bark', 'ball'], intro: 'stand', snd: 'gemma', wave: '#c8e040' },
-  hector: { name: 'HECTOR', hp: 6, spd: 1.9, w: 18, h: 14, moves: ['zig', 'yap', 'hop', 'zig', 'yap'], intro: 'stand', snd: 'yap', wave: '#ff8020' },
-  morty: { name: 'MORTY', hp: 7, spd: 1.5, w: 40, h: 26, moves: ['charge', 'slam', 'bark', 'charge', 'slam'], intro: 'sitsleep', snd: 'sharp', wave: '#ffffff' },
-  sue: { name: 'SUE', hp: 8, spd: 2.0, w: 28, h: 20, moves: ['herd', 'peanut', 'charge', 'hop', 'herd', 'peanut'], intro: 'peanuts', snd: 'sue', wave: '#ff9050' },
+  rigsby: { name: 'RIGSBY', hp: 2, spd: 0.9, w: 24, h: 24, moves: ['hop', 'walk', 'hop'], intro: 'stand', snd: null, wave: '#ffffff', hopV: -6.6 },
+  gemma: { name: 'GEMMA', hp: 2, spd: 0.7, w: 24, h: 18, moves: ['walk', 'walk', 'hop'], intro: 'stand', snd: null, wave: '#c8e040' },
+  hector: { name: 'HECTOR', hp: 3, spd: 1.5, w: 18, h: 14, moves: ['zig', 'yap', 'hop', 'zig', 'yap'], intro: 'stand', snd: 'yap', wave: '#ff8020' },
+  morty: { name: 'MORTY', hp: 4, spd: 1.2, w: 40, h: 26, moves: ['charge', 'slam', 'bark', 'charge', 'slam'], intro: 'sitsleep', snd: 'sharp', wave: '#ffffff' },
+  sue: { name: 'SUE', hp: 4, spd: 1.6, w: 28, h: 20, moves: ['herd', 'peanut', 'charge', 'hop', 'herd', 'peanut'], intro: 'peanuts', snd: 'sue', wave: '#ff9050' },
 };
 const BOSS_SPEC = {
   peaches: { bw: 18, bh: 10, hw: 9, hh: 8, lh: 6, sn: 3, ear: 'rose', tail: 'stub', pat: 'patches', c: { base: '#f4f0ea', dark: '#d0c8c0', light: '#ffffff', pat: '#9a5a2a', ear: '#9a5a2a', nose: '#b06a6a' },
@@ -670,17 +685,17 @@ class Boss {
     switch (this.mv) {
       case 'walk': this.faceP(); this.vx = this.dir * this.spd; break;
       case 'charge': if (this.wind > 0) { this.wind--; this.vx = 0; if (this.wind % 6 === 0) PS.parts.push(new Particle(this.x + this.w / 2 - this.dir * this.w / 2, this.y + this.h - 2, -this.dir, -1, '#ccc', 15, 2)); } else this.vx = this.dir * this.spd * 2.6; break;
-      case 'hop': if (this.onGround) { this.faceP(); this.vy = this.b.hopV || -5; this.vx = this.dir * this.spd * 1.3; if (this.kind === 'smokey') SFX.boof(); if (this.kind === 'rigsby') SFX.bark(1100, 0.15); } break;
+      case 'hop': if (this.onGround) { this.faceP(); this.vy = this.b.hopV || -5; this.vx = this.dir * this.spd * 1.3; if (this.kind === 'smokey') SFX.boof();  } break;
       case 'ball': this.vx = 0; this.faceP(); if (this.mvT % 40 === 20) { SFX.throwS(); SFX.bark(900, 0.15); PS.ents.push(new Proj('bossball', this.x + this.w / 2 + this.dir * 10, this.y + 4, this.dir, { sp: 0.8 + Math.random() * 0.6 })); } break;
       case 'slam': if (this.onGround && !this.jumped) { this.faceP(); this.vy = -7; this.vx = clamp(dx / 45, -2.5, 2.5); this.jumped = true; } else if (this.onGround && this.jumped && this.vy === 0) this.vx = 0; break;
-      case 'bark': this.vx = 0; this.faceP(); if (this.mvT % 30 === 0) { this.sound(); const pr = new Proj('wave', this.x + this.w / 2 + this.dir * this.w / 2, this.y + 2, this.dir); pr.col = this.b.wave; PS.ents.push(pr); } break;
-      case 'yap': this.vx = 0; this.faceP(); if (this.mvT % 12 === 0) { SFX.bark(1700 + Math.random() * 300, 0.14); const pr = new Proj('wave', this.x + this.w / 2, this.y, this.dir, { vy: (Math.random() - 0.5) * 1.2, sp: 0.9 }); pr.col = this.b.wave; PS.ents.push(pr); } break;
+      case 'bark': this.vx = 0; this.faceP(); if (this.mvT === 60) { this.sound(); const pr = new Proj('wave', this.x + this.w / 2 + this.dir * this.w / 2, this.y + 2, this.dir); pr.col = this.b.wave; PS.ents.push(pr); } break;
+      case 'yap': this.vx = 0; this.faceP(); if (this.mvT % 24 === 0) { SFX.bark(1700 + Math.random() * 300, 0.14); const pr = new Proj('wave', this.x + this.w / 2, this.y, this.dir, { vy: (Math.random() - 0.5) * 1.2, sp: 0.9 }); pr.col = this.b.wave; PS.ents.push(pr); } break;
       case 'zig': if (this.mvT % 25 === 0) this.dir = -this.dir; if (this.mvT % 50 === 0) this.faceP(); this.vx = this.dir * this.spd * 1.8; if (this.onGround && this.mvT % 40 === 0) this.vy = -3; break;
       case 'herd': if (this.mvT % 45 === 0) { this.faceP(); } this.vx = this.dir * this.spd * 2.2; if (adx > 70 && this.mvT % 45 > 30) this.faceP(); break;
       case 'peanut': this.vx = 0; this.faceP(); if (this.mvT % 20 === 0) { SFX.throwS(); PS.ents.push(new Proj('peanut', this.x + this.w / 2, this.y, this.dir, { sp: 0.6 + Math.random() * 0.9, vy: -3 - Math.random() * 2 })); } break;
     }
     this.physics();
-    if (this.mvT <= 0) { this.mv = 'idle'; this.idleT = Math.max(15, 50 - df * 30) | 0; this.jumped = false; }
+    if (this.mvT <= 0) { this.mv = 'idle'; this.idleT = Math.max(40, 80 - df * 30) | 0; this.jumped = false; }
   }
   nextMove() {
     const mv = this.b.moves[this.mi++ % this.b.moves.length]; this.mv = mv; this.jumped = false;
@@ -696,8 +711,22 @@ class Boss {
     if (this.hp <= 0.01) { this.state = 'defeated'; this.vx = 0; SFX.howl(this.kind === 'hector' ? 'arlo' : 'carlos'); PS.bossBeaten(this); return; }
     if (dmg >= 1) { this.state = 'hurt'; this.hurtT = 40; this.sound(); }
   }
+  drawSprite(cx, t) {
+    const sleeping = this.state === 'intro' && (!this.waking || this.introT < 15) && this.b.intro === 'sleep';
+    const lie = sleeping || this.state === 'defeated';
+    const moving = Math.abs(this.vx) > 0.2 || !this.onGround;
+    const fr = moving ? (this.t >> (Math.abs(this.vx) > 2 ? 2 : 3)) % 2 : 0;
+    const spr = this.kind === 'smokey' ? boxerSprite(fr, lie ? 'lie' : 'stand') : newfSprite(fr, lie ? 'lie' : 'stand');
+    const x = this.x + this.w / 2 - spr.w / 2 - cx, y = this.y + this.h - spr.h + 1;
+    if (sleeping) { R(x + 2, this.y + this.h - 5, spr.w - 2, 6, '#3a5a9a'); for (let i = 0; i < spr.w - 2; i += 6) R(x + 2 + i, this.y + this.h - 5, 2, 6, '#c03030'); }
+    let jig = 0; if (this.kind === 'smokey' && this.state === 'fight' && this.onGround && this.mv === 'idle') jig = (t >> 3) % 2; // goofy boxer wiggle
+    blit(spr, x, y - jig, this.dir < 0);
+    if (sleeping) text('Z', x + (this.dir < 0 ? 4 : spr.w - 10), y - 2 - ((t >> 4) % 3) * 4, '#fff', 1, '#000');
+    if (this.state === 'defeated') text('♥', x + spr.w / 2, y - 6 - ((t >> 3) % 4), '#ff60a0');
+  }
   draw(cx, t) {
     if (this.inv > 0 && (this.inv >> 2) % 2 && this.state !== 'defeated') return;
+    if (this.kind === 'smokey' || this.kind === 'koa') { this.drawSprite(cx, t); return; }
     const s = BOSS_SPEC[this.kind];
     const earH = 2, ht = earH + Math.floor(s.hh / 2) + s.bh + s.lh, wd = 3 + s.bw + s.hw - 2 + s.sn;
     let x = Math.round(this.x + this.w / 2 - wd / 2 - cx), y = Math.round(this.y + this.h - ht);

@@ -104,14 +104,19 @@ const settings = Object.assign({
 function saveSettings() { store.set('settings', settings); }
 
 const keysDown = new Set();
+// Fire TV remote: Fast Forward = A (jump), Play/Pause = B (run / throw)
+const remoteState = { a: false, b: false };
+window.remoteKey = function (btn, down) { remoteState[btn] = !!down; if (down) audioUnlock(); };
+const MEDIA_KEYS = { MediaFastForward: 'a', MediaPlayPause: 'b', MediaPlay: 'b', MediaPause: 'b', MediaRewind: 'b' };
 let rebindCb = null;
 addEventListener('keydown', e => {
   audioUnlock();
   if (rebindCb) { e.preventDefault(); const cb = rebindCb; rebindCb = null; cb('key', e.code); return; }
+  if (MEDIA_KEYS[e.key]) { e.preventDefault(); remoteState[MEDIA_KEYS[e.key]] = true; return; }
   keysDown.add(e.code);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Tab'].includes(e.code)) e.preventDefault();
 });
-addEventListener('keyup', e => keysDown.delete(e.code));
+addEventListener('keyup', e => { if (MEDIA_KEYS[e.key]) remoteState[MEDIA_KEYS[e.key]] = false; keysDown.delete(e.code); });
 addEventListener('blur', () => keysDown.clear());
 // Browsers only allow sound after a real "activation" (key press, click, finger LIFT - not finger down)
 ['mousedown', 'pointerup', 'touchend', 'click'].forEach(ev => addEventListener(ev, () => audioUnlock(), true));
@@ -146,10 +151,13 @@ function rawHeld(i, a) {
   if (pd) {
     if (padCodeHeld(pd, settings.pads[i][a])) return true;
     const ax = pd.axes || [];
-    if (a === 'left' && ax[0] < -0.5) return true; if (a === 'right' && ax[0] > 0.5) return true;
-    if (a === 'up' && ax[1] < -0.5) return true; if (a === 'down' && ax[1] > 0.5) return true;
+    if (a === 'left' && ax[0] < -0.6) return true; if (a === 'right' && ax[0] > 0.6) return true;
+    if (a === 'up' && ax[1] < -0.6) return true; if (a === 'down' && ax[1] > 0.6) return true;
+    // the right face button (Xbox B / PlayStation circle) also runs + throws unless it's remapped
+    if (a === 'b' && padCodeHeld(pd, 'b1') && !Object.values(settings.pads[i]).includes('b1')) return true;
   }
   if (a === 'start' && keysDown.has('Escape')) return true;
+  if (remoteState[a]) return true; // Fire TV remote media buttons
   return false;
 }
 function pollInput() {

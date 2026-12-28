@@ -89,7 +89,7 @@ function compileSong(s) {
   for (let tok of s.lead.trim().split(/\s+/)) {
     let n = 1; const st = tok.indexOf('*'); if (st >= 0) { n = parseInt(tok.slice(st + 1)); tok = tok.slice(0, st); }
     let bend = false; if (tok[0] === '~') { bend = true; tok = tok.slice(1); }
-    if (tok !== '.' && tok !== '-' && pos < len) { const mi = noteToMidi(tok); if (mi != null) lead[pos] = { m: mi, n, bend }; }
+    if (tok !== '.' && tok !== '-' && pos < len) { const mi = noteToMidi(tok); if (mi != null) lead[pos] = { m: mi + (s.tr || 0), n, bend }; }
     pos += n;
   }
   const chords = s.chords.map(parseChord);
@@ -163,10 +163,12 @@ const Music = {
     else if (bass === 'walk') { if (bs % 4 === 0) B([0, 4, 7, 9][bs / 4], 3); }
     else if (bass === 'reggae') { if (bs === 0) B(0, 4); if (bs === 6) B(7, 2); if (bs === 8) B(12, 2); if (bs === 10) B(7, 2); if (bs === 14) B(0, 2); }
     else if (bass === 'rock8') { if (bs % 2 === 0) B(0, 2); }
+    else if (bass === 'funk') { const pat = { 0: 0, 3: 0, 6: 12, 8: 0, 10: 7, 11: 12, 14: 10 }; if (pat[bs] != null) B(pat[bs], bs === 0 || bs === 8 ? 2 : 1); }
     else if (bass === 'boom') { if (bs === 0) B(0, 3); if (bs === 3) B(0, 1); if (bs === 10) B(7, 2); if (bs === 11) B(0, 3); }
     const arp = s.arp, R4 = 60 + ch.root, iv = ch.iv;
     const A = (m, n, v, w) => tone(t, mtof(m), n * sd, w || 'p0.125', v || 0.035, mg, { decay: n * sd * 0.8 });
-    if (arp === 'banjo') { const pat = [0, 1, 2, 3, 1, 2, 0, 2]; const tones = [iv[0] + 12, iv[1], iv[2], iv[0] + 24]; A(R4 - 12 + tones[pat[bs % 8]] + 12, 1, 0.03); }
+    if (arp === 'roll') { const seq = [0, 1, 2, 1]; A(R4 + iv[seq[bs % 4]] + (bs % 8 >= 4 ? 12 : 0), 1, 0.022, 'p0.25'); }
+    else if (arp === 'banjo') { const pat = [0, 1, 2, 3, 1, 2, 0, 2]; const tones = [iv[0] + 12, iv[1], iv[2], iv[0] + 24]; A(R4 - 12 + tones[pat[bs % 8]] + 12, 1, 0.03); }
     else if (arp === 'pick') { if (bs % 2 === 0) { const seq = [iv[2], iv[1] + 12, iv[2], iv[0] + 12]; A(R4 - 12 + seq[(bs / 2) % 4], 2, 0.03, 'tri'); } }
     else if (arp === 'skank') { if (bs === 4 || bs === 12) iv.slice(0, 3).forEach(x => A(R4 + x, 1, 0.025, 'p0.25')); }
     else if (arp === 'chick') { if (bs === 4 || bs === 12) iv.slice(0, 3).forEach(x => A(R4 + x, 1, 0.022, 'p0.25')); }
@@ -212,6 +214,7 @@ const SFX = {
   boing() { const t = this.now(); tone(t, 900, 0.4, 'sine', 0.15, null, { from: 150, slide: 0.3, vib: 0.05, vibR: 18 }); },
   rocket() { const t = this.now(); noise(t, 1.8, 0.3, 'lowpass', 300, null, { to: 3000 }); },
   warn() { const t = this.now(); tone(t, 1200, 0.07, 'p0.5', 0.06); },
+  alarm() { const t = this.now(); tone(t, 1480, 0.07, 'p0.5', 0.11); tone(t + 0.09, 1110, 0.07, 'p0.5', 0.11); },
   throwS() { const t = this.now(); noise(t, 0.1, 0.1, 'bandpass', 2500, null, { to: 800 }); },
   spray() { const t = this.now(); noise(t, 0.5, 0.15, 'highpass', 3000, null, { to: 6000 }); },
   // dog voices

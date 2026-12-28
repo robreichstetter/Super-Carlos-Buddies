@@ -370,11 +370,16 @@ const THEMES = {
   final: { sky: '#f0a070', gTop: '#c8c8c0', gTop2: '#58a038', gFill: '#7a5a3a', gDot: '#5a4028', brick: '#c06040', brickD: '#803020', mortar: '#f0d8c0', solid: '#a0a0a0', solidD: '#606060', plat: 'awning', bg: 'final', name: 'HOME STRETCH' },
   under: { sky: '#120c08', gTop: '#6a4a2a', gTop2: '#4a3018', gFill: '#4a3018', gDot: '#2a1a0a', brick: '#2a8aa0', brickD: '#14505e', mortar: '#0a2a30', solid: '#5a4a3a', solidD: '#3a2a1a', plat: 'log', bg: 'under', name: 'UNDERGROUND' },
   chamber: { sky: '#0a2836', gTop: '#3a6a6a', gTop2: '#2a4a4a', gFill: '#2a4a4a', gDot: '#1a3434', brick: '#4a8a8a', brickD: '#2a5a5a', mortar: '#0a2a2a', solid: '#5a7a7a', solidD: '#3a5a5a', plat: 'dock', bg: 'chamber', name: 'AIR POCKET' },
+  under2: { sky: '#0c140c', gTop: '#4a6a3a', gTop2: '#3a5a2a', gFill: '#2e3a22', gDot: '#1a2414', brick: '#5a7a4a', brickD: '#2a3a20', mortar: '#1a2412', solid: '#6a7a5a', solidD: '#3a4a2a', plat: 'log', bg: 'under', name: 'MOSSY BURROW' },
+  under3: { sky: '#120a1c', gTop: '#6a4a8a', gTop2: '#5a3a7a', gFill: '#3a2a50', gDot: '#241834', brick: '#8a5ac0', brickD: '#4a2a70', mortar: '#20103a', solid: '#7a6a9a', solidD: '#4a3a6a', plat: 'log', bg: 'under', name: 'CRYSTAL CAVE' },
+  under4: { sky: '#0a1420', gTop: '#a8d8f0', gTop2: '#7ab0d0', gFill: '#5a8aa8', gDot: '#3a6a88', brick: '#9ad0f0', brickD: '#4a80a8', mortar: '#204a68', solid: '#c0e0f0', solidD: '#6a9ab8', plat: 'log', bg: 'under', name: 'ICE TUNNEL' },
+  under5: { sky: '#160808', gTop: '#8a4a2a', gTop2: '#6a3a1a', gFill: '#4a2014', gDot: '#2a100a', brick: '#b04a2a', brickD: '#6a2010', mortar: '#2a0c06', solid: '#8a6a5a', solidD: '#4a3a2a', plat: 'log', bg: 'under', name: 'OLD SEWER' },
+  chamber2: { sky: '#081a2a', gTop: '#3a5a7a', gTop2: '#2a4a6a', gFill: '#1e3248', gDot: '#122030', brick: '#4a7aa0', brickD: '#2a4a6a', mortar: '#0a1a2a', solid: '#5a7a9a', solidD: '#3a5a7a', plat: 'dock', bg: 'chamber', name: 'AIR POCKET' },
   tavern: { sky: '#2a1a12', gTop: '#8a5a30', gTop2: '#6a4020', gFill: '#4a2a14', gDot: '#3a1e0c', brick: '#7a3a20', brickD: '#4a2010', mortar: '#2a1408', solid: '#6a4a2a', solidD: '#3a2410', plat: 'dock', bg: 'tavern', name: 'THE TAVERN' },
 };
 // tile ids
-const TL = { EMPTY: 0, GROUND: 1, BRICK: 2, PAW: 3, USED: 4, SOLID: 5, MOUND: 7, PIPE: 8, PLAT: 9, PROP: 10, WALL: 12, PIPEL: 13 };
-const SOLID = new Uint8Array(32); [1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13].forEach(i => SOLID[i] = 1);
+const TL = { EMPTY: 0, GROUND: 1, BRICK: 2, PAW: 3, USED: 4, SOLID: 5, MOUND: 7, PIPE: 8, PLAT: 9, PROP: 10, WALL: 12, PIPEL: 13, NOTE: 14, SEMI: 15, WOOD: 16 };
+const SOLID = new Uint8Array(32); [1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 16].forEach(i => SOLID[i] = 1); // 15 (SEMI) = stand on top only
 const tileCache = {};
 function makeTile(th, id, fr) {
   const c = document.createElement('canvas'); c.width = 16; c.height = 16;
@@ -411,6 +416,12 @@ function makeTile(th, id, fr) {
     else { R(0, 0, 16, 4, '#a07848'); R(0, 0, 16, 1, '#c89868'); R(3, 1, 1, 1, '#5a3a1a'); R(12, 1, 1, 1, '#5a3a1a'); R(2, 4, 2, 12, '#7a5430'); R(12, 4, 2, 12, '#7a5430'); }
   } else if (id === TL.MOUND) {
     R(0, 0, 16, 16, '#8a5a2e'); for (let i = 0; i < 6; i++) R(hash(i * 11 + fr) * 14, hash(i * 7 + 2 + fr) * 14, 2, 1, '#6a4020'); R(hash(fr) * 12, hash(fr + 3) * 12, 2, 2, '#a8a090');
+  } else if (id === TL.NOTE) { // SMB3-style bouncy note block
+    R(0, 0, 16, 16, '#f4f0e8'); R(0, 0, 16, 1, '#ffffff'); R(15, 0, 1, 16, '#a8a49c'); R(0, 15, 16, 1, '#a8a49c');
+    R(8, 3, 2, 8, '#202020'); R(10, 3, 3, 2, '#202020'); R(5, 9, 5, 4, '#202020'); R(6, 10, 2, 2, '#505050');
+  } else if (id === TL.WOOD) { // wood block
+    R(0, 0, 16, 16, '#c8884a'); R(0, 0, 16, 1, '#e8a868'); R(15, 0, 1, 16, '#7a4a20'); R(0, 15, 16, 1, '#7a4a20');
+    R(3, 3, 10, 10, '#b07038'); R(5, 5, 6, 6, '#c8884a'); R(7, 7, 2, 2, '#8a5428');
   } else if (id === TL.PIPE || id === TL.PIPEL) {
     R(0, 0, 16, 16, '#30a040'); R(id === TL.PIPEL ? 2 : 0, 0, 3, 16, '#80e080'); R(id === TL.PIPEL ? 0 : 12, 0, 2, 16, '#1a6a2a');
   }
@@ -427,7 +438,7 @@ function layer(camX, k, spacing, seed, fn) {
   for (let i = i0; i <= i1; i++) fn(i * spacing - off, hash(i * 9301 + seed), hash(i * 4271 + seed * 7), i);
 }
 function drawBG(th, camX, t) {
-  const P = THEMES[th];
+  const P = THEMES[th]; th = P.bg || th;
   R(0, 0, W, H, P.sky);
   const gy = 13 * T;
   if (th === 'final') { for (let i = 0; i < 8; i++) R(0, i * 18, W, 18, ['#6a4a9a', '#8a5a9a', '#b0608a', '#d0707a', '#e8886a', '#f0a070', '#f4b880', '#f8d090'][i]); R(180 - camX * 0.02, 120, 30, 30, '#ffe070'); }
